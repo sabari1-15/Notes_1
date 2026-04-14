@@ -1,0 +1,445 @@
+/* ========================================
+   Reset & base
+   ======================================== */
+*, *::before, *::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, sans-serif;
+  background: #f0f2f5;
+  color: #1a1a2e;
+  min-height: 100vh;
+}
+
+/* ========================================
+   App shell
+   ======================================== */
+.app {
+  max-width: 900px;
+  margin: 0 auto;
+  padding: 32px 20px;
+  min-height: 100vh;
+}
+
+/* ========================================
+   Shared utilities
+   ======================================== */
+.loading {
+  text-align: center;
+  padding: 80px 20px;
+  color: #9ca3af;
+  font-size: 1.1rem;
+}
+
+.empty-state {
+  text-align: center;
+  padding: 80px 20px;
+  color: #9ca3af;
+  line-height: 2;
+}
+
+.empty-state strong {
+  color: #4f46e5;
+}
+
+.error-banner {
+  background: #fee2e2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+  padding: 12px 16px;
+  border-radius: 8px;
+  margin-bottom: 16px;
+  font-size: 0.9rem;
+}
+
+/* ========================================
+   Notes Screen
+   ======================================== */
+.notes-screen {
+  padding-top: 8px;
+}
+
+.notes-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 32px;
+}
+
+.notes-header h1 {
+  font-size: 2rem;
+  font-weight: 700;
+  color: #1a1a2e;
+}
+
+.add-note-btn {
+  background: #4f46e5;
+  color: #fff;
+  border: none;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-size: 1rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.18s, transform 0.12s;
+}
+
+.add-note-btn:hover:not(:disabled) {
+  background: #4338ca;
+}
+
+.add-note-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.add-note-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* ========================================
+   Notes Grid
+   ======================================== */
+.notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 20px;
+}
+
+.note-card {
+  background: #fff;
+  border-radius: 12px;
+  padding: 20px;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.07);
+  border: 2px solid transparent;
+  transition: transform 0.18s, box-shadow 0.18s, border-color 0.18s;
+  outline: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.note-card:hover,
+.note-card:focus {
+  transform: translateY(-3px);
+  box-shadow: 0 8px 24px rgba(79, 70, 229, 0.14);
+  border-color: #4f46e5;
+}
+
+.note-card-title {
+  font-size: 1.05rem;
+  font-weight: 600;
+  color: #1a1a2e;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.note-date {
+  font-size: 0.78rem;
+  color: #9ca3af;
+}
+
+/* ========================================
+   Note Editor
+   ======================================== */
+.note-editor {
+  padding-top: 8px;
+}
+
+.editor-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 28px;
+}
+
+.back-btn {
+  flex-shrink: 0;
+  background: #fff;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  padding: 9px 16px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #6b7280;
+  transition: border-color 0.18s, color 0.18s;
+}
+
+.back-btn:hover {
+  border-color: #4f46e5;
+  color: #4f46e5;
+}
+
+.note-title-input {
+  flex: 1;
+  font-size: 1.75rem;
+  font-weight: 700;
+  border: none;
+  background: transparent;
+  color: #1a1a2e;
+  outline: none;
+  border-bottom: 2px solid transparent;
+  padding-bottom: 4px;
+  transition: border-color 0.18s;
+  min-width: 0;
+}
+
+.note-title-input:focus {
+  border-bottom-color: #4f46e5;
+}
+
+.delete-note-btn {
+  flex-shrink: 0;
+  background: #fff;
+  border: 2px solid #fecaca;
+  border-radius: 8px;
+  padding: 9px 16px;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #ef4444;
+  transition: background 0.18s, border-color 0.18s;
+}
+
+.delete-note-btn:hover {
+  background: #fee2e2;
+  border-color: #ef4444;
+}
+
+/* ========================================
+   Elements list
+   ======================================== */
+.empty-elements {
+  text-align: center;
+  color: #9ca3af;
+  padding: 40px 20px;
+  font-size: 0.95rem;
+}
+
+.elements-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.element-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  background: #fff;
+  border-radius: 10px;
+  padding: 12px 14px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06);
+  transition: box-shadow 0.18s;
+}
+
+.element-item.dragging {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15);
+  background: #f8f7ff;
+  z-index: 10;
+}
+
+.drag-handle {
+  flex-shrink: 0;
+  cursor: grab;
+  color: #d1d5db;
+  font-size: 1.15rem;
+  padding: 4px 2px;
+  margin-top: 2px;
+  user-select: none;
+  line-height: 1;
+  touch-action: none;
+}
+
+.drag-handle:active {
+  cursor: grabbing;
+  color: #9ca3af;
+}
+
+.element-content {
+  flex: 1;
+  min-width: 0;
+}
+
+/* Text element */
+.element-content textarea {
+  width: 100%;
+  border: none;
+  outline: none;
+  resize: none;
+  font-size: 0.95rem;
+  font-family: inherit;
+  color: #374151;
+  background: transparent;
+  line-height: 1.6;
+  overflow: hidden;
+}
+
+/* Checklist element */
+.checklist-element {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.checklist-element input[type='checkbox'] {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: #4f46e5;
+}
+
+.checklist-element input[type='text'] {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: 0.95rem;
+  font-family: inherit;
+  color: #374151;
+  background: transparent;
+  min-width: 0;
+}
+
+.checklist-element input[type='text'].completed {
+  text-decoration: line-through;
+  color: #9ca3af;
+}
+
+/* Delete element button */
+.delete-element-btn {
+  flex-shrink: 0;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: #d1d5db;
+  font-size: 0.85rem;
+  padding: 4px 6px;
+  border-radius: 4px;
+  line-height: 1;
+  transition: color 0.18s, background 0.18s;
+}
+
+.delete-element-btn:hover {
+  color: #ef4444;
+  background: #fee2e2;
+}
+
+/* ========================================
+   Add element bar
+   ======================================== */
+.add-element-bar {
+  display: flex;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.add-element-btn {
+  flex: 1;
+  padding: 12px;
+  border: 2px dashed #d1d5db;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #9ca3af;
+  font-family: inherit;
+  transition: border-color 0.18s, color 0.18s, background 0.18s;
+}
+
+.add-element-btn:hover {
+  border-color: #4f46e5;
+  color: #4f46e5;
+  background: #f5f3ff;
+}
+
+/* ========================================
+   Delete confirmation modal
+   ======================================== */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  animation: fadeIn 0.15s ease;
+}
+
+@keyframes fadeIn {
+  from { opacity: 0; }
+  to   { opacity: 1; }
+}
+
+.modal {
+  background: #fff;
+  border-radius: 16px;
+  padding: 32px;
+  max-width: 420px;
+  width: 90%;
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.2);
+  animation: slideUp 0.18s ease;
+}
+
+@keyframes slideUp {
+  from { transform: translateY(16px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
+}
+
+.modal h3 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  margin-bottom: 12px;
+  color: #1a1a2e;
+}
+
+.modal p {
+  color: #6b7280;
+  line-height: 1.6;
+  margin-bottom: 28px;
+}
+
+.modal-actions {
+  display: flex;
+  gap: 12px;
+  justify-content: flex-end;
+}
+
+.btn-cancel {
+  padding: 10px 22px;
+  border: 2px solid #e5e7eb;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+  color: #6b7280;
+  font-family: inherit;
+  transition: border-color 0.18s;
+}
+
+.btn-cancel:hover {
+  border-color: #9ca3af;
+}
+
+.btn-delete {
+  padding: 10px 22px;
+  border: none;
+  border-radius: 8px;
+  background: #ef4444;
+  color: #fff;
+  cursor: pointer;
+  font-size: 0.9rem;
+  font-weight: 600;
+  font-family: inherit;
+  transition: background 0.18s;
+}
+
+.btn-delete:hover {
+  background: #dc2626;
+}
