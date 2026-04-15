@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="System design deep-dive: URL Shortener — hashing, caching, and database choices." />
+  <title>URL Shortener — System Design Explained</title>
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+
+  <!-- ── Header ── -->
+  <header class="site-header">
+    <div class="inner">
+      <a class="site-logo" href="../index.html">System Design Explained</a>
+      <nav class="site-nav" aria-label="Site navigation">
+        <a href="../index.html">Topics</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ── Layout ── -->
+  <div class="detail-layout">
+
+    <!-- ── Sidebar ── -->
+    <aside class="sidebar" aria-label="Section navigation">
+      <a class="back-link" href="../index.html">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        All topics
+      </a>
+      <div class="sidebar-inner">
+        <p class="sidebar-title">Sections</p>
+        <ul class="sidebar-nav">
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#problem">Problem</a></li>
+          <li><a href="#architecture">Architecture</a></li>
+          <li><a href="#components">Components</a></li>
+          <li><a href="#data-flow">Data Flow</a></li>
+          <li><a href="#scalability">Scalability</a></li>
+          <li><a href="#tradeoffs">Trade-offs</a></li>
+          <li><a href="#summary">Summary</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- ── Main ── -->
+    <main class="detail-content">
+
+      <!-- Hero -->
+      <div class="detail-hero">
+        <div class="detail-hero-meta">
+          <span class="detail-icon" aria-hidden="true">🔗</span>
+        </div>
+        <h1>URL Shortener</h1>
+        <p>A service like bit.ly that converts long URLs into compact aliases and redirects users transparently — at scale.</p>
+        <div class="card-tags" style="margin-top:0.75rem;">
+          <span class="tag">Hashing</span>
+          <span class="tag">Caching</span>
+          <span class="tag">NoSQL</span>
+          <span class="tag">CDN</span>
+        </div>
+      </div>
+
+      <!-- 1. Overview -->
+      <section class="content-section" id="overview">
+        <h2><span class="section-number" aria-hidden="true">1</span> Overview</h2>
+        <p>A URL shortener takes a long, unwieldy URL and returns a short alias — typically 6–8 characters. When someone visits the short URL, the service looks up the original and issues an HTTP redirect.</p>
+        <p>Famous examples include <strong>bit.ly</strong>, <strong>t.co</strong> (Twitter), and <strong>goo.gl</strong> (deprecated). Despite their apparent simplicity, these systems must handle tens of thousands of redirects per second with sub-10 ms latency.</p>
+        <table class="spec-table">
+          <thead>
+            <tr><th>Metric</th><th>Target</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Daily active users</td><td>100 M</td></tr>
+            <tr><td>New URLs per day</td><td>100 M</td></tr>
+            <tr><td>Read / Write ratio</td><td>100 : 1</td></tr>
+            <tr><td>Redirect latency (p99)</td><td>&lt; 10 ms</td></tr>
+            <tr><td>Availability</td><td>99.99 %</td></tr>
+            <tr><td>URL lifetime</td><td>5 years (configurable)</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 2. Problem -->
+      <section class="content-section" id="problem">
+        <h2><span class="section-number" aria-hidden="true">2</span> Problem</h2>
+        <p>The core challenge is generating a globally unique short key for every long URL, storing the mapping durably, and then resolving it with minimal latency under very high read load.</p>
+        <p>Key sub-problems:</p>
+        <ul>
+          <li><strong>Uniqueness</strong> — no two long URLs may share a short key; no short key may be issued twice.</li>
+          <li><strong>Collision avoidance</strong> — hash collisions must be detected and retried safely.</li>
+          <li><strong>Read-heavy traffic</strong> — redirects dwarf writes by 100:1; caching is critical.</li>
+          <li><strong>Expiry</strong> — URLs can have a TTL; expired keys must be cleaned up and potentially reused.</li>
+          <li><strong>Custom aliases</strong> — users may want <code>sho.rt/my-brand</code>, requiring reservation logic.</li>
+        </ul>
+        <div class="callout">
+          <strong>Why not just use a UUID?</strong>
+          UUIDs are 36 characters — far too long for a "short" URL. We need a compact, URL-safe encoding (Base62: a–z A–Z 0–9).
+        </div>
+      </section>
+
+      <!-- 3. Architecture -->
+      <section class="content-section" id="architecture">
+        <h2><span class="section-number" aria-hidden="true">3</span> Architecture</h2>
+        <p>The system is split into two primary paths: <strong>Write</strong> (shorten) and <strong>Read</strong> (redirect).</p>
+<pre class="diagram">
+  Client
+    │
+    ▼
+┌──────────────┐      ┌─────────────────────────────────────────────┐
+│  API Gateway │─────▶│              Application Servers             │
+│  (rate limit)│      │  ┌─────────────┐    ┌────────────────────┐  │
+└──────────────┘      │  │  Shortener  │    │  Redirect Service  │  │
+                      │  │  Service    │    │  (read-heavy)      │  │
+                      │  └──────┬──────┘    └────────┬───────────┘  │
+                      └─────────┼──────────────────── ┼─────────────┘
+                                │                     │
+                    ┌───────────┘                     │
+                    ▼                                 ▼
+          ┌──────────────────┐           ┌────────────────────────┐
+          │  Key Generation  │           │    Distributed Cache   │
+          │  Service (KGS)   │           │      (Redis)           │
+          └──────────────────┘           └──────────┬─────────────┘
+                    │                               │ miss
+                    ▼                               ▼
+          ┌──────────────────┐           ┌────────────────────────┐
+          │  Primary DB      │           │   Primary DB           │
+          │  (Cassandra /    │           │   (read replica)       │
+          │   DynamoDB)      │           └────────────────────────┘
+          └──────────────────┘
+</pre>
+        <p>A dedicated <strong>Key Generation Service (KGS)</strong> pre-generates Base62 keys in bulk, eliminating collision risk at write time. The redirect path is entirely cache-first.</p>
+      </section>
+
+      <!-- 4. Components -->
+      <section class="content-section" id="components">
+        <h2><span class="section-number" aria-hidden="true">4</span> Components</h2>
+        <ul>
+          <li><strong>API Gateway</strong> — TLS termination, rate limiting (per IP / API key), routing to Shortener or Redirect service.</li>
+          <li><strong>Shortener Service</strong> — validates the long URL, claims a pre-generated key from KGS, writes the mapping to the DB, and returns the short URL.</li>
+          <li><strong>Key Generation Service (KGS)</strong> — a standalone microservice that pre-generates unique Base62 keys in batches and hands them to Shortener workers. Keys are marked as "used" atomically.</li>
+          <li><strong>Redirect Service</strong> — receives a short key, checks Redis, falls back to DB on a miss, then issues <code>HTTP 301</code> (permanent) or <code>302</code> (temporary) redirects.</li>
+          <li><strong>Cache (Redis)</strong> — stores hot key→URL mappings with a TTL. An LRU eviction policy keeps the working set in memory. Target: &gt; 90 % hit rate.</li>
+          <li><strong>Primary Database (Cassandra)</strong> — wide-column store chosen for its linear horizontal scalability and fast key-based reads. Stores: short_key, long_url, created_at, expires_at, user_id.</li>
+          <li><strong>Analytics Pipeline</strong> — click events are written to Kafka and processed asynchronously; never on the hot path.</li>
+        </ul>
+      </section>
+
+      <!-- 5. Data Flow -->
+      <section class="content-section" id="data-flow">
+        <h2><span class="section-number" aria-hidden="true">5</span> Data Flow</h2>
+        <p><strong>Shorten (write path):</strong></p>
+        <ol>
+          <li>Client sends <code>POST /shorten</code> with <code>{ "url": "https://..." }</code>.</li>
+          <li>API Gateway validates the request and applies rate limits.</li>
+          <li>Shortener Service validates the URL (reachability check is optional).</li>
+          <li>It requests a unique key from KGS (pre-generated pool).</li>
+          <li>Mapping <code>key → long_url</code> is written to Cassandra with TTL.</li>
+          <li>Service responds with <code>{ "short_url": "https://sho.rt/aB3xYz" }</code>.</li>
+        </ol>
+        <p><strong>Redirect (read path):</strong></p>
+        <ol>
+          <li>Browser requests <code>GET /aB3xYz</code>.</li>
+          <li>Redirect Service looks up <code>aB3xYz</code> in Redis.</li>
+          <li><em>Cache hit</em> → immediately return <code>301/302</code> with <code>Location</code> header.</li>
+          <li><em>Cache miss</em> → query Cassandra read replica, populate cache, then redirect.</li>
+          <li>A click event is emitted to Kafka asynchronously (no impact on latency).</li>
+        </ol>
+      </section>
+
+      <!-- 6. Scalability -->
+      <section class="content-section" id="scalability">
+        <h2><span class="section-number" aria-hidden="true">6</span> Scalability</h2>
+        <ul>
+          <li><strong>Stateless app servers</strong> — Shortener and Redirect services are stateless; auto-scale horizontally behind a load balancer.</li>
+          <li><strong>KGS pre-generation</strong> — keys are generated offline in large batches. Each app server fetches a batch (e.g., 1 000 keys) into memory, so KGS is never on the critical path.</li>
+          <li><strong>Redis cluster</strong> — shard by key prefix; replicate each shard for read throughput. 90 %+ cache hit ratio means the DB sees a fraction of total traffic.</li>
+          <li><strong>Cassandra multi-region</strong> — consistent hashing + vnodes distribute data evenly; add nodes to scale writes linearly.</li>
+          <li><strong>CDN for redirect</strong> — 301 responses (permanent) are cached by browsers and CDN edges indefinitely, eliminating repeated server hits for popular short links.</li>
+          <li><strong>Async analytics</strong> — Kafka absorbs click bursts; Flink or Spark processes them in micro-batches without touching the read path.</li>
+        </ul>
+        <div class="callout">
+          <strong>Capacity estimate</strong>
+          100 M URLs/day × 5 years × ~500 B/record ≈ 90 GB of raw URL data — easily fits on a single Cassandra node; sharding is for throughput, not storage.
+        </div>
+      </section>
+
+      <!-- 7. Trade-offs -->
+      <section class="content-section" id="tradeoffs">
+        <h2><span class="section-number" aria-hidden="true">7</span> Trade-offs</h2>
+        <div class="tradeoff-grid">
+          <div class="tradeoff-card pros">
+            <h4>Pros</h4>
+            <ul>
+              <li>Sub-millisecond redirects via in-memory cache</li>
+              <li>KGS eliminates write-time collision risk</li>
+              <li>Cassandra scales writes linearly</li>
+              <li>301 redirects leverage browser/CDN caching for free</li>
+              <li>Analytics fully decoupled — no latency impact</li>
+            </ul>
+          </div>
+          <div class="tradeoff-card cons">
+            <h4>Cons</h4>
+            <ul>
+              <li>KGS is a single point of failure (needs HA)</li>
+              <li>301 caching makes real-time URL updates impossible</li>
+              <li>Redis memory cost grows with working set</li>
+              <li>Eventual consistency in Cassandra can surface stale data briefly</li>
+              <li>Custom aliases require reservation locks</li>
+            </ul>
+          </div>
+        </div>
+        <p style="margin-top:1rem;">Choosing <strong>302</strong> over <strong>301</strong> lets you update the destination URL later but sacrifices CDN/browser caching — a deliberate trade-off depending on the use-case.</p>
+      </section>
+
+      <!-- 8. Summary -->
+      <section class="content-section" id="summary">
+        <h2><span class="section-number" aria-hidden="true">8</span> Summary</h2>
+        <p>A URL shortener is deceptively simple on the surface but exposes many classic distributed-systems tensions: uniqueness at scale, read-heavy optimisation, caching strategy, and decoupled analytics.</p>
+        <p>Key design decisions at a glance:</p>
+        <ul>
+          <li>Use a <strong>Key Generation Service</strong> to pre-generate Base62 keys and eliminate collision handling at runtime.</li>
+          <li>Keep the redirect path <strong>cache-first</strong> (Redis) to absorb the 100:1 read/write skew.</li>
+          <li>Choose <strong>Cassandra</strong> for its horizontal write scalability and simple key-based access pattern.</li>
+          <li>Offload analytics to <strong>Kafka</strong> — never let reporting touch the hot path.</li>
+          <li>Use <strong>302 redirects</strong> when mutability matters; <strong>301</strong> when CDN offload is the priority.</li>
+        </ul>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ── Footer ── -->
+  <footer class="site-footer">
+    Read-only educational resource
+  </footer>
+
+  <script src="../script.js"></script>
+</body>
+</html>

@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="System design deep-dive: Rate Limiter — token bucket, sliding window, and distributed throttling." />
+  <title>Rate Limiter — System Design Explained</title>
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+
+  <!-- ── Header ── -->
+  <header class="site-header">
+    <div class="inner">
+      <a class="site-logo" href="../index.html">System Design Explained</a>
+      <nav class="site-nav" aria-label="Site navigation">
+        <a href="../index.html">Topics</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ── Layout ── -->
+  <div class="detail-layout">
+
+    <!-- ── Sidebar ── -->
+    <aside class="sidebar" aria-label="Section navigation">
+      <a class="back-link" href="../index.html">
+        <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        All topics
+      </a>
+      <div class="sidebar-inner">
+        <p class="sidebar-title">Sections</p>
+        <ul class="sidebar-nav">
+          <li><a href="#overview">Overview</a></li>
+          <li><a href="#problem">Problem</a></li>
+          <li><a href="#architecture">Architecture</a></li>
+          <li><a href="#components">Components</a></li>
+          <li><a href="#data-flow">Data Flow</a></li>
+          <li><a href="#scalability">Scalability</a></li>
+          <li><a href="#tradeoffs">Trade-offs</a></li>
+          <li><a href="#summary">Summary</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <!-- ── Main ── -->
+    <main class="detail-content">
+
+      <!-- Hero -->
+      <div class="detail-hero">
+        <div class="detail-hero-meta">
+          <span class="detail-icon" aria-hidden="true">🚦</span>
+        </div>
+        <h1>Rate Limiter</h1>
+        <p>A middleware layer that enforces per-client request quotas to protect services from traffic spikes, abuse, and runaway clients.</p>
+        <div class="card-tags" style="margin-top:0.75rem;">
+          <span class="tag">Token Bucket</span>
+          <span class="tag">Redis</span>
+          <span class="tag">Distributed</span>
+          <span class="tag">Middleware</span>
+        </div>
+      </div>
+
+      <!-- 1. Overview -->
+      <section class="content-section" id="overview">
+        <h2><span class="section-number" aria-hidden="true">1</span> Overview</h2>
+        <p>A rate limiter constrains how many requests a client (user, IP, API key) can make in a given time window. It is one of the most common defensive components in any production API — used by Stripe, GitHub, Twitter, and virtually every public API.</p>
+        <p>When a client exceeds its quota, the limiter returns <code>HTTP 429 Too Many Requests</code> and optionally includes a <code>Retry-After</code> header.</p>
+        <table class="spec-table">
+          <thead>
+            <tr><th>Parameter</th><th>Example Value</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Limit granularity</td><td>Per user / per IP / per API key</td></tr>
+            <tr><td>Window sizes</td><td>1 s, 1 min, 1 hour, 1 day</td></tr>
+            <tr><td>Decision latency</td><td>&lt; 1 ms (in-memory)</td></tr>
+            <tr><td>Throughput</td><td>500 K requests / second</td></tr>
+            <tr><td>False-positive rate</td><td>&lt; 0.1 %</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <!-- 2. Problem -->
+      <section class="content-section" id="problem">
+        <h2><span class="section-number" aria-hidden="true">2</span> Problem</h2>
+        <p>Without rate limiting, a single misbehaving or malicious client can exhaust server resources and degrade service for everyone. The limiter must:</p>
+        <ul>
+          <li><strong>Be fast</strong> — adding more than ~1 ms latency to every request is unacceptable.</li>
+          <li><strong>Be accurate</strong> — burst allowances must not be over-counted or under-counted.</li>
+          <li><strong>Work across multiple servers</strong> — a distributed deployment means a single client can hit different app servers; counters must be shared.</li>
+          <li><strong>Handle failure gracefully</strong> — if the rate-limit store is unavailable, the system must decide: fail open (allow all) or fail closed (deny all).</li>
+          <li><strong>Support multiple algorithms</strong> — token bucket, fixed window, sliding window log, sliding window counter.</li>
+        </ul>
+        <div class="callout">
+          <strong>Algorithm choice matters</strong>
+          A fixed-window counter allows a burst of 2× the limit at window boundaries. Sliding-window approaches eliminate this but are more expensive to compute.
+        </div>
+      </section>
+
+      <!-- 3. Architecture -->
+      <section class="content-section" id="architecture">
+        <h2><span class="section-number" aria-hidden="true">3</span> Architecture</h2>
+        <p>The rate limiter sits between the API Gateway and upstream services, making a synchronous decision on each request.</p>
+<pre class="diagram">
+  Clients
+    │
+    ▼
+┌─────────────────────────────────────────────────────┐
+│                   API Gateway                        │
+│                                                     │
+│   ┌──────────────────────────────────────────────┐  │
+│   │              Rate Limit Middleware            │  │
+│   │                                              │  │
+│   │  1. Extract client identity (key / IP / uid) │  │
+│   │  2. Check + update counter (Redis EVAL)      │  │
+│   │  3. Allow → forward   |   Deny → 429         │  │
+│   └──────────────────────────────────────────────┘  │
+└────────────────────────┬────────────────────────────┘
+                         │ allowed requests only
+                         ▼
+              ┌─────────────────────┐
+              │   Upstream Services │
+              └─────────────────────┘
+
+           ┌──────────────────────────┐
+           │   Redis Cluster          │
+           │  (shared counter store)  │
+           │                          │
+           │  key: "rl:{uid}:{window}"│
+           │  val: integer count      │
+           │  ttl: window size        │
+           └──────────────────────────┘
+</pre>
+        <p>Using Redis <strong>Lua scripts</strong> (EVAL) makes the check-and-increment operation atomic — no race conditions even under concurrent requests from the same client.</p>
+      </section>
+
+      <!-- 4. Components -->
+      <section class="content-section" id="components">
+        <h2><span class="section-number" aria-hidden="true">4</span> Components</h2>
+        <ul>
+          <li><strong>API Gateway / Middleware</strong> — intercepts every inbound request, extracts the rate-limit key, and delegates the allow/deny decision to the Rate Limit Module.</li>
+          <li><strong>Rate Limit Module</strong> — implements the chosen algorithm(s). Calls Redis atomically. Returns a decision plus headers (<code>X-RateLimit-Remaining</code>, <code>X-RateLimit-Reset</code>).</li>
+          <li><strong>Redis Cluster</strong> — the shared counter store. Each key maps to a counter with a TTL equal to the window size. Clustered for availability; replicated for durability.</li>
+          <li><strong>Config Service</strong> — stores per-client, per-endpoint rate-limit policies (limits, window sizes, algorithm). Polled by the Rate Limit Module; cached locally with a short TTL.</li>
+          <li><strong>Rules DB</strong> — persistent store (PostgreSQL or etcd) backing the Config Service. Admins update limits here; changes propagate within seconds.</li>
+          <li><strong>Monitoring &amp; Alerting</strong> — tracks 429 rates, Redis latency, and config-change events. Alerts on anomalous client behaviour.</li>
+        </ul>
+      </section>
+
+      <!-- 5. Data Flow -->
+      <section class="content-section" id="data-flow">
+        <h2><span class="section-number" aria-hidden="true">5</span> Data Flow</h2>
+        <p><strong>Token Bucket algorithm — per request:</strong></p>
+        <ol>
+          <li>Gateway extracts identity: <code>api_key</code> or <code>user_id</code> or <code>IP</code>.</li>
+          <li>Rate Limit Module fetches the policy for this identity from local cache.</li>
+          <li>Atomic Redis Lua script:
+            <ul>
+              <li>Read current token count and last-refill timestamp.</li>
+              <li>Calculate tokens to add since last refill (<em>tokens = elapsed × rate</em>).</li>
+              <li>Cap tokens at bucket capacity.</li>
+              <li>If tokens ≥ 1: consume one token, return <strong>ALLOW</strong>.</li>
+              <li>Else: return <strong>DENY</strong> with next-refill time.</li>
+            </ul>
+          </li>
+          <li>Middleware sets response headers and either forwards the request or returns <code>429</code>.</li>
+        </ol>
+        <p><strong>Policy update flow:</strong></p>
+        <ol>
+          <li>Admin updates a rule in the Rules DB via internal dashboard.</li>
+          <li>Config Service detects the change (polling or CDC).</li>
+          <li>Rate Limit Modules invalidate their local policy cache within their TTL (e.g., 30 s).</li>
+        </ol>
+      </section>
+
+      <!-- 6. Scalability -->
+      <section class="content-section" id="scalability">
+        <h2><span class="section-number" aria-hidden="true">6</span> Scalability</h2>
+        <ul>
+          <li><strong>Redis Cluster sharding</strong> — shard keys by <code>user_id</code> hash. Each shard is a primary + replica pair. Adding shards scales throughput linearly.</li>
+          <li><strong>Local in-process cache</strong> — each app server maintains a short-lived (1–5 s) local counter. This trades a small accuracy window for a dramatic reduction in Redis round-trips — useful for very high-frequency limits (e.g., 1 000 req/s per user).</li>
+          <li><strong>Lua script atomicity</strong> — a single Redis round-trip per request. Avoids WATCH/MULTI/EXEC overhead of optimistic locking.</li>
+          <li><strong>Config cache</strong> — policy objects are tiny and rarely change; a 30-second local TTL eliminates Config Service calls from the hot path.</li>
+          <li><strong>Horizontal app servers</strong> — the middleware is stateless (all state in Redis), so servers scale independently.</li>
+        </ul>
+        <div class="callout">
+          <strong>Sliding window counter</strong>
+          A practical middle ground: split time into small sub-windows (e.g., 60 buckets of 1 s each), keep a counter per bucket, and sum the last N buckets. More accurate than fixed-window, cheaper than a full log.
+        </div>
+      </section>
+
+      <!-- 7. Trade-offs -->
+      <section class="content-section" id="tradeoffs">
+        <h2><span class="section-number" aria-hidden="true">7</span> Trade-offs</h2>
+        <div class="tradeoff-grid">
+          <div class="tradeoff-card pros">
+            <h4>Pros</h4>
+            <ul>
+              <li>Atomic Redis Lua scripts — no race conditions</li>
+              <li>Sub-millisecond decisions keep latency overhead minimal</li>
+              <li>Token bucket naturally handles bursts gracefully</li>
+              <li>Fully decoupled from upstream services</li>
+              <li>Policy changes propagate without deploys</li>
+            </ul>
+          </div>
+          <div class="tradeoff-card cons">
+            <h4>Cons</h4>
+            <ul>
+              <li>Redis becomes a shared bottleneck and single point of failure</li>
+              <li>Local counter caching reduces accuracy during the cache window</li>
+              <li>Distributed clock skew can cause minor over/under counting</li>
+              <li>Per-request Redis call adds ~0.5 ms network RTT</li>
+              <li>Token bucket state resets on Redis eviction</li>
+            </ul>
+          </div>
+        </div>
+        <p style="margin-top:1rem;"><strong>Fail-open vs. fail-closed:</strong> if Redis is unavailable, failing open (allow all) protects user experience but exposes the service to abuse. Failing closed (deny all) is safer but can cause an outage. Most teams choose fail-open with aggressive alerting.</p>
+      </section>
+
+      <!-- 8. Summary -->
+      <section class="content-section" id="summary">
+        <h2><span class="section-number" aria-hidden="true">8</span> Summary</h2>
+        <p>A rate limiter is an essential defensive component that protects services from overload and abuse. The design centres on three decisions: <strong>where</strong> to enforce (gateway vs. service), <strong>what</strong> algorithm to use, and <strong>how</strong> to store shared state.</p>
+        <ul>
+          <li>Place the limiter at the <strong>API Gateway</strong> to enforce rules before requests reach upstream services.</li>
+          <li>Use the <strong>Token Bucket</strong> algorithm for a good balance between smoothing and burst tolerance.</li>
+          <li>Store counters in <strong>Redis</strong> with an atomic Lua script to prevent race conditions across distributed servers.</li>
+          <li>Cache policies locally to remove the Config Service from the hot path.</li>
+          <li>Design for <strong>fail-open</strong> with monitoring, unless your security posture demands fail-closed.</li>
+        </ul>
+      </section>
+
+    </main>
+  </div>
+
+  <!-- ── Footer ── -->
+  <footer class="site-footer">
+    Read-only educational resource
+  </footer>
+
+  <script src="../script.js"></script>
+</body>
+</html>
