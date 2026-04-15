@@ -1,0 +1,75 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="System Design Explained — clear, concise walkthroughs of classic distributed systems problems." />
+  <title>System Design Explained</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- ── Header ── -->
+  <header class="site-header">
+    <div class="inner">
+      <a class="site-logo" href="index.html">System Design Explained</a>
+      <nav class="site-nav" aria-label="Site navigation">
+        <a href="index.html">Topics</a>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ── Hero ── -->
+  <section class="home-hero" aria-label="Page introduction">
+    <h1>System Design Explained</h1>
+    <p>Clear, concise walkthroughs of classic distributed systems — architecture, trade-offs, and everything in between.</p>
+  </section>
+
+  <!-- ── Topic list ── -->
+  <main class="home-main">
+    <p class="section-label">Topics</p>
+    <div class="topic-grid">
+
+      <a class="topic-card" href="pages/url-shortener.html">
+        <div class="card-icon" aria-hidden="true">🔗</div>
+        <div class="card-title">URL Shortener</div>
+        <p class="card-desc">Design a service like bit.ly that maps long URLs to short aliases with high throughput and low latency.</p>
+        <div class="card-tags">
+          <span class="tag">Hashing</span>
+          <span class="tag">Caching</span>
+          <span class="tag">NoSQL</span>
+        </div>
+      </a>
+
+      <a class="topic-card" href="pages/rate-limiter.html">
+        <div class="card-icon" aria-hidden="true">🚦</div>
+        <div class="card-title">Rate Limiter</div>
+        <p class="card-desc">Protect APIs and services from traffic spikes by throttling requests per user, IP, or API key.</p>
+        <div class="card-tags">
+          <span class="tag">Token Bucket</span>
+          <span class="tag">Redis</span>
+          <span class="tag">Distributed</span>
+        </div>
+      </a>
+
+      <a class="topic-card" href="pages/newsfeed.html">
+        <div class="card-icon" aria-hidden="true">📰</div>
+        <div class="card-title">Social Newsfeed</div>
+        <p class="card-desc">Build a Twitter-style feed that delivers ranked, personalised posts to millions of users in real time.</p>
+        <div class="card-tags">
+          <span class="tag">Fan-out</span>
+          <span class="tag">Message Queue</span>
+          <span class="tag">CDN</span>
+        </div>
+      </a>
+
+    </div>
+  </main>
+
+  <!-- ── Footer ── -->
+  <footer class="site-footer">
+    Read-only educational resource
+  </footer>
+
+</body>
+</html>
